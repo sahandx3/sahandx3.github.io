@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Dota 2D Wars</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#f4ecd8">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="mobile-web-app-capable" content="yes">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+  html,body{margin:0;width:100%;height:100%;height:100dvh;background:#f4ecd8;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
+  #game{width:100%;height:100%}
+  /* Phones held upright: ask to turn sideways (the game only runs wide) */
+  #rotate{display:none;position:fixed;inset:0;z-index:10;background:#f4ecd8;color:#222;
+          flex-direction:column;align-items:center;justify-content:center;gap:18px;font:bold 22px Arial,sans-serif;text-align:center;padding:20px}
+  #rotate .phone{width:46px;height:80px;border:5px solid #222;border-radius:9px;animation:turn 1.6s ease-in-out infinite}
+  @keyframes turn{0%,25%{transform:rotate(0)}60%,100%{transform:rotate(-90deg)}}
+  @media (orientation: portrait) and (pointer: coarse){ #rotate{display:flex} }
+</style>
+</head>
+<body>
+<div id="game"></div>
+<div id="rotate"><div class="phone"></div>Turn your phone sideways to play</div>
+<script src="phaser.min.js"></script>
+<script src="config.js"></script>
+<script src="game.js"></script>
+<script>
+  // Load the numbers saved in Developer Mode (settings.json), then start the game
+  fetch('settings.json', { cache: 'no-store' })
+    .then(r => r.ok ? r.json() : {}).catch(() => ({}))
+    .then(saved => { startGame(buildConfig(saved)); setTimeout(onTurn, 500); });
+  // When Developer Mode saves on this computer, reload to use the new numbers
+  try { new BroadcastChannel('stickwars').onmessage = () => location.reload(); } catch (e) {}
+
+  // Full screen + lock to landscape (works on Android; iPhone uses the "turn sideways" screen instead)
+  const isTouch = matchMedia('(pointer: coarse)').matches;
+  const fsEl = () => document.fullscreenElement || document.webkitFullscreenElement;
+  function goFull() {
+    const d = document.documentElement, req = d.requestFullscreen || d.webkitRequestFullscreen;
+    if (fsEl() || !req) return;
+    const p = req.call(d, { navigationUI: 'hide' });
+    const lock = () => screen.orientation && screen.orientation.lock && screen.orientation.lock('landscape').catch(() => {});
+    p && p.then ? p.then(lock).catch(() => {}) : lock();
+  }
+  window.toggleFull = () => {
+    if (fsEl()) (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+    else goFull();
+  };
+  // On phones, the first tap switches to full screen
+  if (isTouch) document.addEventListener('pointerup', goFull);
+  document.addEventListener('keydown', e => { if (e.key === 'f' || e.key === 'F') window.toggleFull(); });
+
+  // Pause while a phone is held upright
+  const portrait = matchMedia('(orientation: portrait) and (pointer: coarse)');
+  const onTurn = () => { if (!window.game || !game.loop) return; portrait.matches ? game.loop.sleep() : game.loop.wake(); };
+  portrait.addEventListener ? portrait.addEventListener('change', onTurn) : portrait.addListener(onTurn);
+
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+    navigator.serviceWorker.register('sw.js');
+  }
+</script>
+</body>
+</html>

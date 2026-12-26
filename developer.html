@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dota 2D Wars - Developer Mode</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;background:#f4ecd8;font-family:Arial,sans-serif;color:#222}
+  header{position:sticky;top:0;z-index:5;background:#2b2b30;color:#fff;padding:10px 16px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  header h1{font-size:20px;margin:0 12px 0 0}
+  button{font:bold 15px Arial;padding:9px 14px;border:2px solid #000;border-radius:6px;background:#fff;cursor:pointer}
+  button.save{background:#ffe680}
+  button:active{transform:translateY(1px)}
+  #status{margin-left:auto;font-size:15px}
+  #status.ok{color:#9be37a} #status.err{color:#ff8a7a}
+  main{max-width:1200px;margin:0 auto;padding:16px;display:grid;grid-template-columns:repeat(auto-fill,minmax(520px,1fr));gap:16px}
+  @media (max-width:560px){ main{grid-template-columns:1fr} }
+  .card{background:#fff;border:2px solid #000;border-radius:10px;padding:12px;display:flex;gap:12px}
+  .icon{width:110px;min-width:110px;height:110px;border:2px solid #000;border-radius:8px;background:#f4ecd8;display:flex;align-items:center;justify-content:center;font-size:52px;overflow:hidden}
+  .icon img{max-width:104px;max-height:104px}
+  .body{flex:1;min-width:0}
+  .top{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px}
+  .top h2{font-size:18px;margin:0}
+  .top button{font-size:12px;padding:4px 8px}
+  .row{display:grid;grid-template-columns:1fr 120px 92px 46px;gap:6px;align-items:center;padding:3px 0;border-top:1px solid #eee}
+  .row input[type=range]{width:120px;padding:0;border:none;accent-color:#c99a00;cursor:pointer}
+  @media (max-width:560px){ .row{grid-template-columns:1fr 90px 70px 34px} .row input[type=range]{width:90px} .row input[type=number]{width:70px} }
+  .row label{font-size:14px}
+  .row small{display:block;color:#888;font-size:11px}
+  .row input{width:92px;font:15px Arial;padding:4px 6px;border:1.5px solid #888;border-radius:4px}
+  .row input.changed{background:#fff3b0;border-color:#c99a00}
+  .row input.bad{background:#ffd6d0;border-color:#c0392b}
+  .unit{font-size:12px;color:#666}
+  .help{max-width:1200px;margin:12px auto 0;padding:0 16px;font-size:14px;color:#555}
+</style>
+</head>
+<body>
+<header>
+  <h1>Developer Mode</h1>
+  <button class="save" id="save">Save &amp; update game</button>
+  <button id="resetAll">Reset everything to default</button>
+  <button id="back">Back to game</button>
+  <span id="status">Loading…</span>
+</header>
+<p class="help">Change any number, then press <b>Save &amp; update game</b>. Yellow boxes are different from the default. Game tabs open on this computer reload by themselves; on your phone, refresh the game page.</p>
+<main id="cards"></main>
+<div id="iconStage" style="position:absolute;left:-5000px;top:0"></div>
+
+<script src="phaser.min.js"></script>
+<script src="config.js"></script>
+<script src="game.js"></script>
+<script>
+  const $ = s => document.querySelector(s), inputs = {};
+  const status = (msg, cls = '') => { const s = $('#status'); s.textContent = msg; s.className = cls; };
+  const EMOJI = { game: '🪙', rules: '⚔️', upgrades: '⬆️', level1: '1️⃣', level2: '2️⃣', level3: '3️⃣', level4: '4️⃣', level5: '5️⃣', level6: '6️⃣', level7: '7️⃣', level8: '8️⃣', level9: '9️⃣', level10: '🔟', level11: '⭐', level12: '💀' };
+
+  // ---- build one card per group ----
+  function buildCards(current) {
+    const main = $('#cards');
+    for (const g of SETTINGS) {
+      const card = document.createElement('section');
+      card.className = 'card';
+      card.innerHTML = `<div class="icon" id="icon-${g.icon}">${EMOJI[g.icon] || ''}</div><div class="body"><div class="top"><h2>${g.title}</h2><button data-reset="${g.id}">Reset</button></div></div>`;
+      const body = card.querySelector('.body');
+      for (const [key, label, def, unit = '', note = ''] of g.fields) {
+        const row = document.createElement('div');
+        row.className = 'row';
+        row.innerHTML = `<label>${label}<small>Default ${def}${note ? ' · ' + note : ''}</small></label><input type="range"><input type="number" step="any" min="0"><span class="unit">${unit}</span>`;
+        const input = row.querySelector('input[type=number]'), slider = row.querySelector('input[type=range]');
+        input.value = current[g.id][key];
+        input.dataset.def = def;
+        input.slider = slider;
+        fitSlider(slider, def, Number(input.value));
+        slider.addEventListener('input', () => { input.value = Number(slider.value); mark(input); });
+        input.addEventListener('input', () => { mark(input); const v = Number(input.value); if (isFinite(v) && v >= 0) fitSlider(slider, def, v); });
+        mark(input);
+        inputs[g.id + '.' + key] = input;
+        body.appendChild(row);
+      }
+      main.appendChild(card);
+    }
+    main.addEventListener('click', e => {
+      const id = e.target.dataset.reset;
+      if (!id) return;
+      for (const [k, input] of Object.entries(inputs)) if (k.startsWith(id + '.')) { input.value = input.dataset.def; fitSlider(input.slider, Number(input.dataset.def), Number(input.dataset.def)); mark(input); }
+      status('Reset ' + id + ' (not saved yet)');
+    });
+  }
+  // Slider range follows the size of the number: goes from 0 to 4x the default (or further if the value is bigger).
+  // Step is about 1/400 of the range, rounded to 1, 2 or 5 of a power of ten: big numbers jump by 10s, small ones by 0.01s.
+  function fitSlider(slider, def, v) {
+    let max = Math.max(def > 0 ? def * 4 : 100, v * 1.5, 1e-6);
+    const raw = max / 400, p = Math.pow(10, Math.floor(Math.log10(raw))), n = raw / p;
+    const step = (n < 1.5 ? 1 : n < 3.5 ? 2 : 5) * p;
+    max = Math.ceil(max / step) * step;
+    slider.min = 0; slider.max = +max.toPrecision(12); slider.step = +step.toPrecision(12);
+    slider.value = v;
+  }
+  function mark(input) {
+    const v = Number(input.value), bad = input.value === '' || !isFinite(v) || v < 0;
+    input.classList.toggle('bad', bad);
+    input.classList.toggle('changed', !bad && v !== Number(input.dataset.def));
+  }
+
+  // ---- save ----
+  async function save() {
+    const out = {};
+    for (const [k, input] of Object.entries(inputs)) {
+      const v = Number(input.value);
+      if (input.value === '' || !isFinite(v) || v < 0) { input.focus(); return status('Fix the red box first (numbers 0 or more)', 'err'); }
+      const [g, key] = k.split('.');
+      (out[g] = out[g] || {})[key] = v;
+    }
+    status('Saving…');
+    try {
+      const r = await fetch('save-settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(out) });
+      if (!r.ok) throw new Error(r.status);
+      status('Saved! The game now uses these settings.', 'ok');
+      try { new BroadcastChannel('stickwars').postMessage('settings-updated'); } catch (e) {}
+    } catch (e) {
+      status("Couldn't save. Close the black start.bat window, open start.bat again, then press Save.", 'err');
+    }
+  }
+
+  // ---- icons: draw each unit and building with the game's own art, then take a picture of it ----
+  function makeIcons() {
+    class IconScene extends Battle {
+      update() {}
+      create() {
+        this.g = this.add.graphics();
+        const unit = (id, x) => ({ id, t: TYPES[id], dir: 1, x, hp: TYPES[id].hp, walk: 1.1, attacking: false, swing: 0,
+                                   anim: 0, cd: 0, cdMax: 1, cast: 0, slowT: 0, rootT: 0, dying: 0, mslowT: 0, graveT: 0 });
+        const t = this.time.now;
+        this.drawMelee(unit('melee', 100));
+        this.drawRanged(unit('ranged', 300));
+        this.drawSiege(unit('siege', 490));
+        this.drawCM(unit('cm', 720));
+        this.drawRadiantTower(940, 1, t);
+        this.drawRadiantAncient(1200, t);
+        this.drawDazzle(unit('dazzle', 1420));
+        this.drawKez(unit('kez', 1610));
+        const shots = [['melee', 100, 120, 130], ['ranged', 300, 120, 130], ['siege', 505, 150, 130], ['cm', 735, 130, 150],
+                       ['tower', 940, 130, 215], ['ancient', 1200, 220, 220], ['dazzle', 1425, 130, 150], ['kez', 1605, 140, 150]];
+        // one picture per frame, one after another
+        const snap = i => {
+          if (i >= shots.length) return this.time.delayedCall(50, () => this.game.destroy(true));
+          const [icon, cx, w, h] = shots[i];
+          this.game.renderer.snapshotArea(Math.round(cx - w / 2), GROUND + 6 - h, w, h, img => {
+            const box = document.getElementById('icon-' + icon);
+            if (box) { box.textContent = ''; box.appendChild(img); }
+            this.time.delayedCall(20, () => snap(i + 1));
+          });
+        };
+        this.time.delayedCall(60, () => snap(0));
+      }
+    }
+    new Phaser.Game({ type: Phaser.CANVAS, parent: 'iconStage', width: 1760, height: 540, transparent: true, scene: IconScene,
+                      banner: false, audio: { noAudio: true } });
+  }
+
+  // ---- start ----
+  fetch('settings.json', { cache: 'no-store' }).then(r => r.ok ? r.json() : {}).catch(() => ({})).then(saved => {
+    const current = buildConfig(saved);
+    applyConfig(buildConfig({}));   // icons use default sizes
+    buildCards(current);
+    makeIcons();
+    status(Object.keys(saved).length ? 'Loaded your saved settings' : 'Showing default settings');
+  });
+  $('#save').onclick = save;
+  $('#back').onclick = () => { location.href = 'index.html'; };
+  $('#resetAll').onclick = () => {
+    for (const input of Object.values(inputs)) { input.value = input.dataset.def; fitSlider(input.slider, Number(input.dataset.def), Number(input.dataset.def)); mark(input); }
+    status('Everything reset to default (press Save to use it)');
+  };
+</script>
+</body>
+</html>
